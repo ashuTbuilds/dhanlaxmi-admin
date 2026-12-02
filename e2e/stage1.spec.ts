@@ -62,7 +62,7 @@ test.describe("Stage 1 Admin Shell & Security", () => {
 
       // Test validation message on empty submit
       await page.getByRole("button", { name: "Continue to MFA" }).click();
-      await expect(page.getByRole("alert")).toBeVisible();
+      await expect(page.getByText("Enter a valid admin email address.")).toBeVisible();
 
       // Toggle dark mode and verify class flips
       await page.getByRole("button", { name: /Switch to dark mode/i }).click();

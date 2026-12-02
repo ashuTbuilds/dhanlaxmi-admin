@@ -19,11 +19,21 @@ export async function GET() {
     try {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const service = createSupabaseServiceClient() as any;
-      const { error: custErr } = await service.from("customers").select("id").limit(1);
-      supabaseReachable = !custErr || custErr.code === "PGRST116";
+      const timeout = <T,>(p: Promise<T>, ms = 2500): Promise<T | null> =>
+        Promise.race([p, new Promise<null>((resolve) => setTimeout(() => resolve(null), ms))]);
 
-      const { error: adminErr } = await service.from("platform_admins").select("user_id").limit(1);
-      stage2MigrationsReady = !adminErr;
+      const custRes = await timeout(service.from("customers").select("id").limit(1));
+      if (custRes && typeof custRes === "object" && "error" in custRes) {
+        const custErr = (custRes as { error: { code?: string } | null }).error;
+        supabaseReachable = !custErr || custErr.code === "PGRST116";
+      }
+
+      if (supabaseReachable) {
+        const adminRes = await timeout(service.from("platform_admins").select("user_id").limit(1));
+        if (adminRes && typeof adminRes === "object" && "error" in adminRes) {
+          stage2MigrationsReady = !(adminRes as { error: unknown }).error;
+        }
+      }
     } catch {
       supabaseReachable = false;
     }
