@@ -1,0 +1,210 @@
+import fs from "fs";
+import path from "path";
+
+interface ColumnDef {
+  name: string;
+  tsType: string;
+  nullable: boolean;
+  hasDefault: boolean;
+}
+
+const LENDER_SUPABASE_DIR = path.resolve(process.cwd(), "..", "Dhanlaxmi", "supabase");
+const OUTPUT_FILE = path.resolve(process.cwd(), "src", "types", "database.ts");
+
+function mapPgTypeToTs(pgTypeRaw: string): string {
+  const t = pgTypeRaw.toLowerCase().replace(/\(.*\)/, "").trim();
+  if (["uuid", "varchar", "character", "text", "date", "timestamptz", "timestamp", "inet"].includes(t)) {
+    return "string";
+  }
+  if (["int", "int4", "integer", "smallint", "bigint", "int8", "numeric", "decimal", "real", "double"].includes(t)) {
+    return "number";
+  }
+  if (["bool", "boolean"].includes(t)) {
+    return "boolean";
+  }
+  if (["json", "jsonb"].includes(t)) {
+    return "Json";
+  }
+  if (t.endsWith("[]")) {
+    return "string[]";
+  }
+  return "unknown";
+}
+
+function parseSqlSchemas(sqlFiles: string[]): Map<string, Map<string, ColumnDef>> {
+  const tables = new Map<string, Map<string, ColumnDef>>();
+
+  for (const filePath of sqlFiles) {
+    const sql = fs.readFileSync(filePath, "utf8");
+
+    // Parse CREATE TABLE [IF NOT EXISTS] public.<name> ( ... );
+    const createTableRegex = /CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(?:public\.)?([a-zA-Z_][a-zA-Z0-9_]*)\s*\(([\s\S]*?)\)\s*;/gi;
+    let match: RegExpExecArray | null;
+    while ((match = createTableRegex.exec(sql)) !== null) {
+      const tableName = match[1];
+      const body = match[2];
+      if (!tables.has(tableName)) {
+        tables.set(tableName, new Map());
+      }
+      const cols = tables.get(tableName)!;
+
+      // Split top-level comma-separated lines
+      const lines = splitTopLevelCommas(body);
+      for (const rawLine of lines) {
+        const line = rawLine.replace(/--.*$/gm, "").trim();
+        if (!line) continue;
+        if (/^(PRIMARY\s+KEY|UNIQUE|CHECK|CONSTRAINT|FOREIGN\s+KEY)\b/i.test(line)) {
+          continue;
+        }
+        const colMatch = line.match(/^"?([a-zA-Z_][a-zA-Z0-9_]*)"?\s+([a-zA-Z0-9_]+(?:\s*\([^)]+\))?(?:\[\])?)(.*)$/i);
+        if (!colMatch) continue;
+        const colName = colMatch[1];
+        const pgType = colMatch[2];
+        const rest = colMatch[3] || "";
+        const isPk = /\bPRIMARY\s+KEY\b/i.test(rest);
+        const notNull = /\bNOT\s+NULL\b/i.test(rest) || isPk;
+        const hasDefault = /\bDEFAULT\b/i.test(rest) || /\bGENERATED\b/i.test(rest);
+
+        cols.set(colName, {
+          name: colName,
+          tsType: mapPgTypeToTs(pgType),
+          nullable: !notNull,
+          hasDefault,
+        });
+      }
+    }
+
+    // Parse ALTER TABLE [IF EXISTS] public.<name> ADD COLUMN [IF NOT EXISTS] <col> <type> ...;
+    const alterRegex = /ALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?:public\.)?([a-zA-Z_][a-zA-Z0-9_]*)\s+ADD\s+COLUMN\s+(?:IF\s+NOT\s+EXISTS\s+)?"?([a-zA-Z_][a-zA-Z0-9_]*)"?\s+([a-zA-Z0-9_]+(?:\s*\([^)]+\))?(?:\[\])?)([^;]*);/gi;
+    while ((match = alterRegex.exec(sql)) !== null) {
+      const tableName = match[1];
+      const colName = match[2];
+      const pgType = match[3];
+      const rest = match[4] || "";
+      if (!tables.has(tableName)) {
+        tables.set(tableName, new Map());
+      }
+      const cols = tables.get(tableName)!;
+      const notNull = /\bNOT\s+NULL\b/i.test(rest);
+      const hasDefault = /\bDEFAULT\b/i.test(rest);
+      cols.set(colName, {
+        name: colName,
+        tsType: mapPgTypeToTs(pgType),
+        nullable: !notNull,
+        hasDefault,
+      });
+    }
+  }
+
+  return tables;
+}
+
+function splitTopLevelCommas(text: string): string[] {
+  const parts: string[] = [];
+  let depth = 0;
+  let current = "";
+  let inSingleQuote = false;
+
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (ch === "'" && text[i - 1] !== "\\") {
+      inSingleQuote = !inSingleQuote;
+    }
+    if (!inSingleQuote) {
+      if (ch === "(") depth++;
+      else if (ch === ")") depth = Math.max(0, depth - 1);
+      else if (ch === "," && depth === 0) {
+        parts.push(current);
+        current = "";
+        continue;
+      }
+    }
+    current += ch;
+  }
+  if (current.trim()) {
+    parts.push(current);
+  }
+  return parts;
+}
+
+function main() {
+  if (!fs.existsSync(LENDER_SUPABASE_DIR)) {
+    throw new Error(`Lender supabase directory not found at ${LENDER_SUPABASE_DIR}`);
+  }
+
+  const sqlFiles: string[] = [];
+  const baseSchema = path.join(LENDER_SUPABASE_DIR, "complete_v15_schema.sql");
+  if (fs.existsSync(baseSchema)) {
+    sqlFiles.push(baseSchema);
+  }
+
+  const migrationsDir = path.join(LENDER_SUPABASE_DIR, "migrations");
+  if (fs.existsSync(migrationsDir)) {
+    const migrationFiles = fs
+      .readdirSync(migrationsDir)
+      .filter((f) => f.endsWith(".sql") && !f.includes("rollback"))
+      .sort()
+      .map((f) => path.join(migrationsDir, f));
+    sqlFiles.push(...migrationFiles);
+  }
+
+  const tables = parseSqlSchemas(sqlFiles);
+
+  const lines: string[] = [
+    "// AUTO-GENERATED by scripts/sync-types.ts from ../Dhanlaxmi/supabase/",
+    "// Do NOT edit manually. Run `npm run sync-types` after migrations update.",
+    "",
+    "export type Json =",
+    "  | string",
+    "  | number",
+    "  | boolean",
+    "  | null",
+    "  | { [key: string]: Json | undefined }",
+    "  | Json[];",
+    "",
+    "export interface Database {",
+    "  public: {",
+    "    Tables: {",
+  ];
+
+  const sortedTableNames = Array.from(tables.keys()).sort();
+  for (const tableName of sortedTableNames) {
+    const cols = Array.from(tables.get(tableName)!.values());
+    lines.push(`      ${tableName}: {`);
+    lines.push("        Row: {");
+    for (const c of cols) {
+      lines.push(`          ${c.name}: ${c.tsType}${c.nullable ? " | null" : ""};`);
+    }
+    lines.push("        };");
+    lines.push("        Insert: {");
+    for (const c of cols) {
+      const optional = c.nullable || c.hasDefault ? "?" : "";
+      lines.push(`          ${c.name}${optional}: ${c.tsType}${c.nullable ? " | null" : ""};`);
+    }
+    lines.push("        };");
+    lines.push("        Update: {");
+    for (const c of cols) {
+      lines.push(`          ${c.name}?: ${c.tsType}${c.nullable ? " | null" : ""};`);
+    }
+    lines.push("        };");
+    lines.push("        Relationships: [];");
+    lines.push("      };");
+  }
+
+  lines.push("    };");
+  lines.push("    Views: Record<string, never>;");
+  lines.push("    Functions: Record<string, never>;");
+  lines.push("    Enums: Record<string, never>;");
+  lines.push("    CompositeTypes: Record<string, never>;");
+  lines.push("  };");
+  lines.push("}");
+  lines.push("");
+
+  fs.mkdirSync(path.dirname(OUTPUT_FILE), { recursive: true });
+  fs.writeFileSync(OUTPUT_FILE, lines.join("\n"), "utf8");
+  console.log(
+    `Synced ${sortedTableNames.length} table(s) from ${sqlFiles.length} SQL file(s) -> ${path.relative(process.cwd(), OUTPUT_FILE)}`
+  );
+}
+
+main();

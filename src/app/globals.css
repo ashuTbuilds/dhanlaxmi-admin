@@ -1,0 +1,69 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --color-emerald-50: #EAF6EE;
+  --color-emerald-100: #D1EAD9;
+  --color-emerald-200: #A3D6B5;
+  --color-emerald-300: #75C291;
+  --color-emerald-400: #47AE6D;
+  --color-emerald-500: #1BB27D;
+  --color-emerald-600: #128059;
+  --color-emerald-700: #0F6B4B;
+  --color-emerald-800: #0A5239;
+  --color-emerald-900: #073827;
+  --color-emerald-950: #031F15;
+
+  --color-mint-surface: #EAF6EE;
+  --color-mint-surface-dark: #132B22;
+  --color-mint-border: #D1EAD9;
+  --color-mint-border-dark: #1F4033;
+
+  --color-surface: #F7FAF8;
+  --color-surface-card: #FFFFFF;
+  --color-surface-dark: #0E1513;
+  --color-surface-card-dark: #141E1A;
+
+  --font-sans: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+:root {
+  --bg-surface: #F7FAF8;
+  --card-surface: #FFFFFF;
+  --border-subtle: #E2ECE6;
+  --text-primary: #12211B;
+  --text-secondary: #5A6E64;
+
+  --primary-emerald: #0F6B4B;
+  --primary-emerald-hover: #0B5239;
+  --primary-emerald-dark: #073827;
+  --mint-surface: #EAF6EE;
+  --mint-border: #D1EAD9;
+}
+
+.dark {
+  --bg-surface: #0E1513;
+  --card-surface: #141E1A;
+  --border-subtle: #1E2D27;
+  --text-primary: #F0F6F3;
+  --text-secondary: #8E9F97;
+
+  --primary-emerald: #10B981;
+  --primary-emerald-hover: #059669;
+  --primary-emerald-dark: #047857;
+  --mint-surface: #132B22;
+  --mint-border: #1F4033;
+}
+
+body {
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
