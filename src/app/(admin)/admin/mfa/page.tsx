@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
 import QRCode from "qrcode";
 import { z } from "zod";
 import { KeyRound, LogOut, ShieldCheck } from "lucide-react";
@@ -25,10 +24,9 @@ interface TotpEnrollmentState {
 }
 
 export default function AdminMfaPage() {
-  const router = useRouter();
-
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
+  const [redirecting, setRedirecting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [verifiedFactorId, setVerifiedFactorId] = useState<string | null>(null);
   const [enrollment, setEnrollment] = useState<TotpEnrollmentState | null>(null);
@@ -47,7 +45,7 @@ export default function AdminMfaPage() {
 
         if (!active) return;
         if (!user) {
-          router.replace("/admin/login");
+          window.location.replace("/admin/login");
           return;
         }
         setUserEmail(user.email || "");
@@ -55,7 +53,8 @@ export default function AdminMfaPage() {
         const { data: aal } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
         if (!active) return;
         if (aal?.currentLevel === "aal2") {
-          router.replace("/admin");
+          setRedirecting(true);
+          window.location.replace("/admin");
           return;
         }
 
@@ -120,7 +119,7 @@ export default function AdminMfaPage() {
     return () => {
       active = false;
     };
-  }, [router]);
+  }, []);
 
   async function handleVerify(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -149,14 +148,23 @@ export default function AdminMfaPage() {
 
       if (error) {
         setErrorMessage(error.message || "Invalid authenticator code.");
+        setSubmitting(false);
         return;
       }
 
-      router.push("/admin");
-      router.refresh();
+      const { data: aalAfter } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+      if (aalAfter?.currentLevel !== "aal2") {
+        setErrorMessage("MFA session did not upgrade to AAL2. Please try a fresh 6-digit code.");
+        setSubmitting(false);
+        return;
+      }
+
+      setRedirecting(true);
+      // Full navigation ensures updated AAL2 SSR cookies are sent to /admin on first request.
+      // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+      window.location.assign("/admin");
     } catch {
       setErrorMessage("Verification failed due to a network error.");
-    } finally {
       setSubmitting(false);
     }
   }
@@ -164,7 +172,7 @@ export default function AdminMfaPage() {
   async function handleSignOut() {
     const supabase = createSupabaseBrowserClient();
     await supabase.auth.signOut();
-    router.replace("/admin/login");
+    window.location.replace("/admin/login");
   }
 
   return (
@@ -257,8 +265,12 @@ export default function AdminMfaPage() {
                   />
                 </div>
 
-                <Button type="submit" className="w-full" disabled={submitting}>
-                  {submitting ? "Verifying code..." : "Verify & Open Dashboard"}
+                <Button type="submit" className="w-full" disabled={submitting || redirecting}>
+                  {redirecting
+                    ? "Verified! Opening Dashboard..."
+                    : submitting
+                    ? "Verifying code..."
+                    : "Verify & Open Dashboard"}
                 </Button>
               </form>
             )}

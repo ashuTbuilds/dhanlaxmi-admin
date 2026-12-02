@@ -1,7 +1,7 @@
 "use client";
 
 import { Suspense, useState } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { z } from "zod";
 import { Lock, ShieldCheck } from "lucide-react";
 import { APP_COMMIT, APP_VERSION } from "@/config/version";
@@ -18,7 +18,6 @@ const loginSchema = z.object({
 });
 
 function LoginForm() {
-  const router = useRouter();
   const searchParams = useSearchParams();
   const errParam = searchParams.get("error");
   const initialError =
@@ -54,19 +53,16 @@ function LoginForm() {
 
       if (error) {
         setErrorMessage(error.message || "Sign-in failed.");
+        setSubmitting(false);
         return;
       }
 
       const { data: aal } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
-      if (aal?.currentLevel === "aal2") {
-        router.push("/admin");
-      } else {
-        router.push("/admin/mfa");
-      }
-      router.refresh();
+      // Full navigation ensures fresh SSR auth cookies reach the server without router cache stale redirects.
+      // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+      window.location.assign(aal?.currentLevel === "aal2" ? "/admin" : "/admin/mfa");
     } catch {
       setErrorMessage("Network error while signing in. Please try again.");
-    } finally {
       setSubmitting(false);
     }
   }
