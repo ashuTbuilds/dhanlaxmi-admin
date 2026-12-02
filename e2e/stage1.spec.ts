@@ -70,6 +70,7 @@ test.describe("Stage 1 Admin Shell & Security", () => {
         document.documentElement.classList.contains("dark")
       );
       expect(hasDark).toBe(true);
+      await page.waitForTimeout(250);
 
       if (process.env.CAPTURE_SCREENSHOTS === "1") {
         await page.screenshot({
