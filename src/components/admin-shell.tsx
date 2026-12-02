@@ -149,6 +149,12 @@ export function AdminShell({
 
           <div className="flex items-center gap-2">
             <ThemeToggle />
+            <Link
+              href="/admin/set-password"
+              className="inline-flex min-h-[44px] items-center rounded-lg border border-[var(--border-subtle)] bg-[var(--card-surface)] px-3 py-2 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--mint-surface)]"
+            >
+              Change Password
+            </Link>
             <Button
               type="button"
               variant="outline"

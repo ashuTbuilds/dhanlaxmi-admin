@@ -122,7 +122,12 @@ export default function SetPasswordPage() {
         return;
       }
 
-      router.push("/admin/mfa");
+      const { data: aal } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+      if (aal?.currentLevel === "aal2") {
+        router.push("/admin");
+      } else {
+        router.push("/admin/mfa");
+      }
       router.refresh();
     } catch {
       setErrorMessage("Network error while saving password. Please try again.");
